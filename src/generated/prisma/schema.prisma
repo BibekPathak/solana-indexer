@@ -1,0 +1,107 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum TxStatus {
+  SUCCESS
+  FAILED
+}
+
+// Core on-chain transaction
+model Transaction {
+  id              BigInt    @id @default(autoincrement())
+  signature       String    @unique
+  slot            BigInt
+  blockTime       DateTime?
+  feeLamports     BigInt
+  status          TxStatus
+  error           String?
+  computeUnits    BigInt?
+  numInstructions Int?
+  preBalances     Json?
+  postBalances    Json?
+  accountKeys     Json?
+  programIds      Json?
+
+  // Relations
+  largeTransfers LargeTransfer[]
+  memos          Memo[]
+  failure        FailedTransaction?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([slot])
+}
+
+// Derived entity for SOL transfers above a threshold
+model LargeTransfer {
+  id             BigInt @id @default(autoincrement())
+  transactionId  BigInt
+  signature      String
+  fromAccount    String
+  toAccount      String
+  amountLamports BigInt
+
+  createdAt DateTime @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([signature])
+  @@index([fromAccount])
+  @@index([toAccount])
+}
+
+// Captured memos from Memo program
+model Memo {
+  id            BigInt @id @default(autoincrement())
+  transactionId BigInt
+  signature     String
+  memo          String
+  programId     String
+
+  createdAt DateTime @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([signature])
+}
+
+// Account snapshots on updates (optional, store minimal info)
+model AccountSnapshot {
+  id             BigInt   @id @default(autoincrement())
+  pubkey         String
+  owner          String?
+  lamports       BigInt?
+  slotUpdated    BigInt
+  transactionSig String?
+  createdAt      DateTime @default(now())
+
+  @@index([pubkey])
+  @@index([slotUpdated])
+}
+
+// Only for failed transactions with error details
+model FailedTransaction {
+  id            BigInt   @id @default(autoincrement())
+  transactionId BigInt   @unique
+  signature     String   @unique
+  error         String
+  logs          Json?
+  createdAt     DateTime @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+}
